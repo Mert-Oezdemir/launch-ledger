@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch Ledger</title>
+<style>
+  :root { color-scheme:light; --base:#e3efec; --ink:#16383f; --muted:#43616a; --line:#85aaa6; --accent:#b62839; --paper:#f6fbf8 }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--base); color:var(--ink); font:1rem/1.55 'Segoe UI',sans-serif }
+  .shell { width:min(70rem, calc(100% - 2rem)); margin:auto }
+  header { border-bottom:1px solid var(--line); padding:1rem 0; display:flex; justify-content:space-between; gap:.75rem; flex-wrap:wrap }
+  .hero { display:grid; grid-template-columns:1.45fr 1fr; align-items:center; gap:1rem; padding:clamp(2rem,7vw,6rem) 0 }
+  h1,h2,h3,p { margin:0 }
+  h1 { font:650 clamp(3.3rem, 9vw, 7.5rem)/.84 'Segoe UI',sans-serif; letter-spacing:-.085em }
+  h1 + p { margin-top:1.25rem; max-width:34ch; font-size:1.15rem }
+  .orbit { width:100%; max-height:13rem; color:#395e69 }
+  .controls { display:grid; grid-template-columns:1.5fr 1fr 1fr; gap:1rem; padding:1rem 0; border-block:1px solid var(--line) }
+  label { display:grid; gap:.3rem; font-weight:650 }
+  input,select,button { min-width:0; min-height:44px; border:1px solid var(--muted); background:var(--paper); color:inherit; border-radius:3px; font:inherit; padding:.45rem .65rem }
+  button { cursor:pointer }
+  button:hover { background:var(--ink); color:var(--paper) }
+  :focus-visible { outline:3px solid var(--accent); outline-offset:3px }
+  #result-count { padding:.9rem 0; color:var(--muted) }
+  #launches { list-style:none; padding:0; margin:0 0 4rem }
+  .launch { display:grid; grid-template-columns:8.2rem minmax(0,1fr) auto; gap:1rem; border-top:1px solid var(--line); align-items:start; padding:1rem 0 }
+  .launch h2 { line-height:1.15; letter-spacing:-.025em }
+  .launch time { font-weight:750 }
+  .launch p { margin-top:.2rem }
+  .status { display:inline-block; color:var(--accent); font-weight:700 }
+  .status.held { color:var(--muted) }
+  .site { color:var(--muted) }
+  @media (max-width:620px) { .hero { grid-template-columns:1fr } .orbit { max-height:8rem } .controls { grid-template-columns:1fr 1fr } .controls label:first-child { grid-column:1 / -1 } .launch { grid-template-columns:1fr; gap:.3rem } .launch button { justify-self:start } }
+</style>
+<div class="shell">
+  <header><strong>Launch Ledger</strong><span>Fictional mission calendar / UTC</span></header>
+  <main>
+    <section class="hero" aria-labelledby="title">
+      <div><h1 id="title">From pad<br>to orbit.</h1><p>Find launch windows for a fictional fleet and add planned missions to your calendar.</p></div>
+      <svg class="orbit" viewBox="0 0 400 220" fill="none" aria-hidden="true">
+        <path d="M30 110H370M200 15v190" stroke="currentColor" stroke-dasharray="3 7" />
+        <circle cx="200" cy="110" r="62" stroke="currentColor" stroke-width="1.5" />
+        <path d="M141 90c48 39 85 38 116 12M154 68c31 27 60 30 94 12M144 135c39 31 81 26 113-6" stroke="currentColor" />
+        <ellipse cx="200" cy="110" rx="170" ry="48" transform="rotate(-21 200 110)" stroke="currentColor" stroke-width="1.5" />
+        <circle cx="345" cy="54" r="7" fill="#b62839" />
+        <circle cx="85" cy="145" r="4" fill="currentColor" />
+      </svg>
+    </section>
+    <div class="controls" role="search" aria-label="Filter the launch schedule">
+      <label for="query">Search missions<input id="query" type="search" placeholder="Mission, payload or site"></label>
+      <label for="status-filter">Status<select id="status-filter"><option value="">All statuses</option><option>Scheduled</option><option>Tentative</option><option>On hold</option></select></label>
+      <label for="site-filter">Launch site<select id="site-filter"><option value="">All sites</option></select></label>
+    </div>
+    <p id="result-count" role="status"></p>
+    <ol id="launches" aria-label="Launches by date"></ol>
+  </main>
+</div>
+<script>
+  'use strict';
+  const missions = [
+    { id:'drift', name:'Drift Survey', site:'Peregrine Cape', date:'2031-05-12T07:30:00Z', minutes:40, status:'Scheduled', payload:'A coastal imaging satellite for mapping shifting sandbanks.' },
+    { id:'aurora', name:'Aurora Ladder', site:'Larch Range', date:'2031-06-02T20:10:00Z', minutes:25, status:'Tentative', payload:'A pair of probes measuring the upper atmosphere.' },
+    { id:'tide', name:'Tideglass', site:'Peregrine Cape', date:'2031-06-21T04:15:00Z', minutes:30, status:'Scheduled', payload:'An ocean buoy network relay and a companion calibration beacon.' },
+    { id:'sparrow', name:'Copper Sparrow', site:'Larch Range', date:'2031-07-04T13:00:00Z', minutes:55, status:'On hold', payload:'A demonstration flight for a modular instrument rack.' },
+    { id:'lichen', name:'Blue Lichen', site:'Silt Island', date:'2031-08-09T03:20:00Z', minutes:45, status:'Scheduled', payload:'An orbital greenhouse experiment with six moss cultures.' },
+    { id:'morrow', name:'Morrow Beacon', site:'Silt Island', date:'2031-09-25T18:50:00Z', minutes:40, status:'Tentative', payload:'A navigation signal experiment for small spacecraft.' }
+  ];
+  const query = document.getElementById('query');
+  const statusFilter = document.getElementById('status-filter');
+  const siteFilter = document.getElementById('site-filter');
+  const launches = document.getElementById('launches');
+  const resultCount = document.getElementById('result-count');
+  const dateFormat = new Intl.DateTimeFormat('en-GB', { timeZone:'UTC', day:'numeric', month:'short', year:'numeric' });
+  const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone:'UTC', hour:'2-digit', minute:'2-digit' });
+  const icsDate = date => date.toISOString().replace(/[-:]|\.\d{3}/g, '');
+  for (const site of [...new Set(missions.map(mission => mission.site))].sort()) {
+    siteFilter.add(new Option(site));
+  }
+
+  function render() {
+    const term = query.value.trim().toLowerCase();
+    const visible = missions.filter(mission => {
+      const keywords = `${mission.name} ${mission.site} ${mission.payload}`.toLowerCase();
+      return keywords.includes(term) && (!statusFilter.value || mission.status === statusFilter.value) && (!siteFilter.value || mission.site === siteFilter.value);
+    });
+    resultCount.textContent = visible.length ? `${visible.length} ${visible.length === 1 ? 'launch' : 'launches'} found.` : 'No launches match. Try another search or clear a filter.';
+    launches.innerHTML = visible.map(mission => {
+      const date = new Date(mission.date);
+      const held = mission.status === 'On hold';
+      return `<li class="launch">
+        <div><time datetime="${mission.date}">${dateFormat.format(date)}<br>${timeFormat.format(date)} UTC</time><p class="status ${held ? 'held' : ''}">${mission.status}</p></div>
+        <div><h2>${mission.name}</h2><p class="site">${mission.site} / ${mission.minutes} min window</p><p>${mission.payload}</p></div>
+        ${held ? '' : `<button type="button" data-mission="${mission.id}" aria-label="Download calendar event for ${mission.name}">Save .ics</button>`}
+      </li>`;
+    }).join('');
+  }
+
+  launches.addEventListener('click', event => {
+    const button = event.target.closest('button[data-mission]');
+    if (!button) return;
+    const mission = missions.find(item => item.id === button.dataset.mission);
+    const start = new Date(mission.date);
+    const end = new Date(start.getTime() + mission.minutes * 60000);
+    const lines = [
+      'BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Launch Ledger//Fictional Launches//EN','BEGIN:VEVENT',
+      `UID:${mission.id}@launch-ledger.invalid`, `DTSTAMP:${icsDate(new Date())}`,
+      `DTSTART:${icsDate(start)}`, `DTEND:${icsDate(end)}`, `SUMMARY:${mission.name} (fictional launch)`,
+      `LOCATION:${mission.site}`, `STATUS:${mission.status === 'Tentative' ? 'TENTATIVE' : 'CONFIRMED'}`,
+      'END:VEVENT','END:VCALENDAR',''
+    ];
+    const url = URL.createObjectURL(new Blob([lines.join('\r\n')], { type:'text/calendar;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${mission.id}.ics`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  query.addEventListener('input', render);
+  statusFilter.addEventListener('change', render);
+  siteFilter.addEventListener('change', render);
+  render();
+</script>
+</html>
